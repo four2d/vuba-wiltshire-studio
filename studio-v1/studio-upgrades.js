@@ -33,7 +33,7 @@ if(config.supabaseUrl && config.supabaseAnonKey){
   state.busy=true;
   try{
    const [p,m,b]=await Promise.all([
-    db.from("studio_posts").select("id,title,topic,caption,source_notes,status,channel,pillar,format,scheduled_date,media_id,created_at,updated_at").order("scheduled_date",{ascending:true}).limit(500),
+    db.from("studio_posts").select("id,title,topic,caption,source_notes,status,channel,pillar,format,scheduled_date,media_id,created_at,updated_at").is("archived_at",null).order("scheduled_date",{ascending:true}).limit(500),
     db.from("studio_media").select("id").eq("approved",true).is("archived_at",null).limit(1000),
     db.from("studio_brain_entries").select("title,source_label,source_path,source_date").eq("verification","approved").is("archived_at",null).limit(100)
    ]);

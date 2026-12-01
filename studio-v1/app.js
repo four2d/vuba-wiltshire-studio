@@ -33,7 +33,7 @@ async function boot(u){
 }
 $("logout").onclick=()=>studioSignOut();
 async function load(){
- const {data,error}=await db.from("studio_posts").select("*").order("scheduled_date",{ascending:true}).limit(500);
+ const {data,error}=await db.from("studio_posts").select("*").is("archived_at",null).order("scheduled_date",{ascending:true}).limit(500);
  if(error)throw error;posts=data||[];render();
 }
 function render(){
