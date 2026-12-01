@@ -1,0 +1,14 @@
+/* Connections → ChatGPT (matches connections-simple.css) */
+body.studio-shell-ready .vc-chatgpt{margin-top:8px}
+body.studio-shell-ready .vc-chatgpt-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+body.studio-shell-ready .vc-chatgpt .vc-card{min-height:0}
+body.studio-shell-ready .vc-chatgpt-wide{grid-column:1/-1}
+body.studio-shell-ready .vc-chatgpt-conn{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:12px;border-radius:10px;background:var(--read-soft,#27404c);margin-bottom:10px}
+body.studio-shell-ready .vc-muted{color:var(--read-muted,#d0d2d5);font-size:12px}
+body.studio-shell-ready .vc-chatgpt-perms,body.studio-shell-ready .vc-chatgpt-never{margin:8px 0 0;padding-left:18px;font-size:12px;color:var(--read-text,#fff)}
+body.studio-shell-ready .vc-chatgpt-disconnect{border:1px solid #821732;background:transparent;color:var(--read-text,#fff);border-radius:9px;padding:8px 12px;font:700 12px/1 "Poppins",Arial,sans-serif;cursor:pointer;white-space:nowrap}
+body.studio-shell-ready .vc-chatgpt-disconnect:hover{background:#821732}
+body.studio-shell-ready .vc-chatgpt-activity{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:12px}
+body.studio-shell-ready .vc-chatgpt-activity span{color:var(--read-muted,#d0d2d5)}
+body.studio-shell-ready .vc-chatgpt-failed{color:#f3a6b8;font-style:normal}
+@media (max-width:820px){body.studio-shell-ready .vc-chatgpt-grid{grid-template-columns:1fr}}

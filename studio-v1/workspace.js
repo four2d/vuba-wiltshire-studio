@@ -78,9 +78,9 @@ function section(name){
 async function refresh(){
  if(!state.user||!$("workspacePlus"))return;
  const [campaigns,media,posts]=await Promise.all([
-  db.from("studio_campaigns").select("*").order("created_at",{ascending:false}),
+  db.from("studio_campaigns").select("*").is("archived_at",null).order("created_at",{ascending:false}),
   db.from("studio_media").select("*").order("created_at",{ascending:false}),
-  db.from("studio_posts").select("id,title,topic,channel,caption,pillar,status,media_id,campaign_id,review_note,scheduled_date,created_at,series,format,source_notes").order("created_at",{ascending:false}).limit(250)
+  db.from("studio_posts").select("id,title,topic,channel,caption,pillar,status,media_id,campaign_id,review_note,scheduled_date,created_at,series,format,source_notes").is("archived_at",null).order("created_at",{ascending:false}).limit(250)
  ]);
  for(const [name,result] of [["campaigns",campaigns],["media",media],["posts",posts]])if(result.error){$(name==="media"?"assetMessage":"campaignError")?.replaceChildren(document.createTextNode(result.error.message));return;}
  state.campaigns=campaigns.data||[];state.media=media.data||[];state.posts=posts.data||[];
