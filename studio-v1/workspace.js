@@ -33,8 +33,9 @@ function build(){
  <label>Target audience<textarea name="audience" rows="2" required></textarea></label>
  <label>Key messages<textarea name="key_messages" rows="3"></textarea></label>
  <label>How we'll measure success<textarea name="success_metrics" rows="2" placeholder="e.g. enquiry count, installer visits; define measurement source"></textarea></label>
- <div class="fields"><label>Start date<input type="date" name="start_date"></label><label>End date<input type="date" name="end_date"></label><label>Status<select name="status"><option value="planning">Planning</option><option value="active">Active</option><option value="paused">Paused</option><option value="completed">Completed</option></select></label><label>Owner<input name="owner_name" maxlength="140"></label></div><p id="campaignError" role="alert"></p><div class="dialogActions"><button type="submit">Save campaign</button></div></form>`;
+ <div class="fields"><label>Start date<input type="date" name="start_date"></label><label>End date<input type="date" name="end_date"></label><label>Status<select name="status"><option value="planning">Planning</option><option value="active">Active</option><option value="paused">Paused</option><option value="completed">Completed</option></select></label><label>Owner<input name="owner_name" maxlength="140"></label></div><p id="campaignError" role="alert"></p><div class="dialogActions"><button type="button" id="deleteCampaign" class="danger" hidden>Delete campaign</button><button type="submit">Save campaign</button></div></form>`;
  document.body.appendChild(campaignDialog);
+ campaignDialog.addEventListener("click",e=>{if(e.target===campaignDialog)campaignDialog.close();});
  const preview=document.createElement("dialog");preview.id="platformPreview";
  preview.innerHTML=`<div class="dialogHead"><h2>Platform preview</h2><button id="closePlatform" type="button">×</button></div><p class="hint">A visual approximation of feed presentation; final layouts can differ by platform and device.</p>
  <div class="workspace-tabs" id="previewPlatforms"><button data-channel="Instagram" class="active">Instagram</button><button data-channel="Facebook">Facebook</button><button data-channel="LinkedIn">LinkedIn</button></div>
@@ -44,6 +45,7 @@ function build(){
  document.querySelectorAll("[data-section]").forEach(b=>b.onclick=()=>section(b.dataset.section));
  $("newCampaign").onclick=()=>campaignForm();
  $("closeCampaign").onclick=()=>campaignDialog.close();
+ $("deleteCampaign").onclick=deleteCampaign;
  $("campaignForm").onsubmit=saveCampaign;
  $("campaignGrid").onclick=e=>{const b=e.target.closest("[data-campaign]");if(b)campaignForm(state.campaigns.find(c=>c.id===b.dataset.campaign));};
  $("assetUploadForm").onsubmit=uploadAsset;
@@ -99,7 +101,9 @@ function renderCampaigns(){
 function campaignForm(c){
  const f=$("campaignForm");f.reset();
  for(const k of ["id","name","objective","audience","key_messages","success_metrics","start_date","end_date","status","owner_name"]){const x=f.elements[k];if(x)x.value=c?.[k]||((k==="status")?"planning":"");}
- $("campaignError").textContent="";$("campaignDialog").showModal();
+ $("campaignError").textContent="";
+ $("deleteCampaign").hidden=!c?.id||state.role!=="admin";
+ $("campaignDialog").showModal();
 }
 async function saveCampaign(e){
  e.preventDefault();if(!["admin","approver"].includes(state.role))return;
@@ -107,6 +111,19 @@ async function saveCampaign(e){
  p.start_date ||=null;p.end_date ||=null;
  const id=f.elements.id.value;if(!id)p.created_by=state.user.id;
  const {error}=id?await db.from("studio_campaigns").update(p).eq("id",id):await db.from("studio_campaigns").insert(p);
+ if(error){$("campaignError").textContent=error.message;return;}
+ $("campaignDialog").close();await refresh();
+}
+async function deleteCampaign(){
+ if(state.role!=="admin")return;
+ const f=$("campaignForm"),id=f.elements.id.value,name=f.elements.name.value.trim();
+ if(!id)return;
+ const linkedCount=state.posts.filter(p=>p.campaign_id===id).length;
+ const linkedMessage=linkedCount?` ${linkedCount} linked post${linkedCount===1?"":"s"} will be kept as drafts and unlinked from the campaign.`:"";
+ if(!confirm(`Delete campaign “${name}” permanently?${linkedMessage}`))return;
+ $("deleteCampaign").disabled=true;
+ const {error}=await db.from("studio_campaigns").delete().eq("id",id);
+ $("deleteCampaign").disabled=false;
  if(error){$("campaignError").textContent=error.message;return;}
  $("campaignDialog").close();await refresh();
 }
