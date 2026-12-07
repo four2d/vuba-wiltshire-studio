@@ -55,10 +55,10 @@ if(config.supabaseUrl&&config.supabaseAnonKey){
  async function refresh(){
   if(!state.user||!$("vubaHQ"))return;
   const [posts,brain,documents,campaigns,media]=await Promise.all([
-   db.from("studio_posts").select("id,title,topic,channel,status,caption,source_notes,media_id,format,pillar,scheduled_date,campaign_id").order("scheduled_date",{ascending:true}).limit(500),
+   db.from("studio_posts").select("id,title,topic,channel,status,caption,source_notes,media_id,format,pillar,scheduled_date,campaign_id").is("archived_at",null).order("scheduled_date",{ascending:true}).limit(500),
    db.from("studio_brain_entries").select("title,category,body,source_path,source_date,source_label").eq("verification","approved").is("archived_at",null).limit(100),
    db.from("studio_brain_documents").select("title,filename,description,extraction_status").eq("verification","approved").is("archived_at",null).limit(80),
-   db.from("studio_campaigns").select("id,name,objective,key_messages,status").in("status",["planning","active"]).limit(100),
+   db.from("studio_campaigns").select("id,name,objective,key_messages,status").is("archived_at",null).in("status",["planning","active"]).limit(100),
    db.from("studio_media").select("id,filename,description,file_path,mime_type,approved,archived_at").is("archived_at",null).limit(250)
   ]);
   if(posts.error){note("Cannot load posts: "+posts.error.message);return;}

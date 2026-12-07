@@ -254,7 +254,7 @@ function slotDates(){
 async function refreshDashboard(){
  if(!currentUser||!$("studioHome"))return;
  const [postResult,mediaResult]=await Promise.all([
-  db.from("studio_posts").select("id,title,channel,status,scheduled_date,media_id,caption,pillar").order("scheduled_date",{ascending:true}).limit(500),
+  db.from("studio_posts").select("id,title,channel,status,scheduled_date,media_id,caption,pillar").is("archived_at",null).order("scheduled_date",{ascending:true}).limit(500),
   db.from("studio_media").select("id,approved").eq("approved",true)
  ]);
  if(postResult.error){$("dashList").textContent=postResult.error.message;return;}
@@ -314,7 +314,7 @@ async function fillCalendar(){
  inFlight=true;const button=$("fillCalendar"),message=$("fillCalendarMessage");
  button.disabled=true;button.textContent="Preparing drafts…";message.textContent="";
  try{
-  const query=await db.from("studio_posts").select("id,title,channel,scheduled_date,status").gte("scheduled_date",dateKey(new Date())).limit(500);
+  const query=await db.from("studio_posts").select("id,title,channel,scheduled_date,status").is("archived_at",null).gte("scheduled_date",dateKey(new Date())).limit(500);
   if(query.error)throw Error(query.error.message);
   const existing=query.data||[];
   const scheduled=slotDates().filter(s=>!existing.some(p=>p.scheduled_date===s.date&&p.channel===s.channel));

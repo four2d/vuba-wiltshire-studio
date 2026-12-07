@@ -1,24 +1,41 @@
 // Vuba Wiltshire direct social OAuth, server-only. No social credentials in GitHub Pages.
 // Not a publishing endpoint. Accounts are connected only after provider verification.
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
-const site="https://four2d.github.io";
-const returnUrl="https://four2d.github.io/vuba-wiltshire-studio/studio-v1/?social_connect=done#connections";
+const allowedOrigins=new Set([
+ "https://www.vubawiltshire.co.uk",
+ "https://vubawiltshire.co.uk",
+ "https://four2d.github.io",
+]);
+const liveReturn="https://www.vubawiltshire.co.uk/studio/?social_connect=done#connections";
+const pagesReturn="https://four2d.github.io/vuba-wiltshire-studio/studio-v1/?social_connect=done#connections";
 const env=(key:string)=>Deno.env.get(key)||"";
+/** Prefer VUBA_* secrets; fall back to STUDIO_* (shared studio-connect names already on this project). */
+const secret=(primary:string,fallback:string)=>env(primary)||env(fallback);
+const tokenKeyB64=()=>secret("VUBA_SOCIAL_TOKEN_KEY_B64","STUDIO_SOCIAL_TOKEN_KEY_B64");
 const base=env("SUPABASE_URL");
 const endpoint=base+"/functions/v1/vuba-social-oauth";
 const config={
- Facebook:{client:env("VUBA_META_APP_ID"),secret:env("VUBA_META_APP_SECRET"),auth:"https://www.facebook.com/v24.0/dialog/oauth",scope:"pages_show_list,pages_read_engagement,pages_manage_posts"},
- Instagram:{client:env("VUBA_META_APP_ID"),secret:env("VUBA_META_APP_SECRET"),auth:"https://www.facebook.com/v24.0/dialog/oauth",scope:"pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish"},
- LinkedIn:{client:env("VUBA_LINKEDIN_CLIENT_ID"),secret:env("VUBA_LINKEDIN_CLIENT_SECRET"),auth:"https://www.linkedin.com/oauth/v2/authorization",scope:"w_organization_social r_organization_social rw_organization_admin"}
+ Facebook:{client:secret("VUBA_META_APP_ID","STUDIO_META_APP_ID"),secret:secret("VUBA_META_APP_SECRET","STUDIO_META_APP_SECRET"),auth:"https://www.facebook.com/v24.0/dialog/oauth",scope:"pages_show_list,pages_read_engagement,pages_manage_posts"},
+ Instagram:{client:secret("VUBA_META_APP_ID","STUDIO_META_APP_ID"),secret:secret("VUBA_META_APP_SECRET","STUDIO_META_APP_SECRET"),auth:"https://www.facebook.com/v24.0/dialog/oauth",scope:"pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish"},
+ LinkedIn:{client:secret("VUBA_LINKEDIN_CLIENT_ID","STUDIO_LINKEDIN_CLIENT_ID"),secret:secret("VUBA_LINKEDIN_CLIENT_SECRET","STUDIO_LINKEDIN_CLIENT_SECRET"),auth:"https://www.linkedin.com/oauth/v2/authorization",scope:"w_organization_social r_organization_social rw_organization_admin"}
 };
-const cors={ "Access-Control-Allow-Origin":site,"Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin" };
-const respond=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json","Cache-Control":"no-store"}});
-const redirect=(status:string)=>Response.redirect(returnUrl.replace("social_connect=done","social_connect="+encodeURIComponent(status)),302);
+function corsFor(req:Request){
+ const origin=req.headers.get("Origin")||"";
+ const allow=allowedOrigins.has(origin)?origin:"https://www.vubawiltshire.co.uk";
+ return {"Access-Control-Allow-Origin":allow,"Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin","Cache-Control":"no-store"};
+}
+function returnUrlFor(req:Request){
+ const origin=req.headers.get("Origin")||"";
+ if(origin==="https://four2d.github.io")return pagesReturn;
+ return liveReturn;
+}
+const respond=(req:Request,body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...corsFor(req),"Content-Type":"application/json"}});
+const redirect=(req:Request,status:string)=>Response.redirect(returnUrlFor(req).replace("social_connect=done","social_connect="+encodeURIComponent(status)),302);
 const toBase64=(arr:Uint8Array)=>btoa(String.fromCharCode(...arr));
 const fromBase64=(s:string)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function sha256(v:string){return [...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v)))].map(x=>x.toString(16).padStart(2,"0")).join("");}
 async function encrypt(token:string){
- const b64=env("VUBA_SOCIAL_TOKEN_KEY_B64");
+ const b64=tokenKeyB64();
  const raw=fromBase64(b64);if(raw.length!==32)throw Error("encryption_setup_missing");
  const key=await crypto.subtle.importKey("raw",raw,"AES-GCM",false,["encrypt"]);
  const iv=crypto.getRandomValues(new Uint8Array(12));
@@ -26,7 +43,7 @@ async function encrypt(token:string){
  return {token_ciphertext:toBase64(enc),token_iv:toBase64(iv)};
 }
 function secretsConfigured(p:"Facebook"|"Instagram"|"LinkedIn"){
- try{return Boolean(config[p].client&&config[p].secret&&fromBase64(env("VUBA_SOCIAL_TOKEN_KEY_B64")).length===32);}catch{return false;}
+ try{return Boolean(config[p].client&&config[p].secret&&fromBase64(tokenKeyB64()).length===32);}catch{return false;}
 }
 function adminClient(){
  const secret=env("SUPABASE_SERVICE_ROLE_KEY")||(JSON.parse(env("SUPABASE_SECRET_KEYS")||"{}").default||"");
@@ -66,7 +83,7 @@ async function readMetaSchedule(db:ReturnType<typeof createClient>){
   .select("id,external_account_id,display_name")
   .eq("platform","Facebook").eq("connection_status","connected");
  if(pages.error)throw Error("calendar_accounts_unavailable");
- const raw=fromBase64(env("VUBA_SOCIAL_TOKEN_KEY_B64"));
+ const raw=fromBase64(tokenKeyB64());
  const accounts=pages.data||[];
  if(!accounts.length)return {account_count:0,posts:[],unavailable_pages:[]};
  const key=await crypto.subtle.importKey("raw",raw,"AES-GCM",false,["decrypt"]);
@@ -162,51 +179,52 @@ async function exchangeLinkedIn(code:string,db:ReturnType<typeof createClient>,o
  return count;
 }
 Deno.serve(async req=>{
- if(req.method==="OPTIONS")return new Response(null,{headers:cors});
+ if(req.method==="OPTIONS")return new Response(null,{headers:corsFor(req)});
  const url=new URL(req.url);
  try{
   const db=adminClient();
   if(req.method==="GET"&&url.searchParams.has("state")){
    const state=url.searchParams.get("state")||"",code=url.searchParams.get("code")||"";
-   if(!state||!code)return redirect("cancelled");
+   if(!state||!code)return redirect(req,"cancelled");
    const hash=await sha256(state);
    const record=await db.from("_vuba_social_oauth_state").select("platform,requester,expires_at,consumed_at").eq("state_hash",hash).maybeSingle();
    const r=record.data;
-   if(record.error||!r||r.consumed_at||new Date(r.expires_at).getTime()<Date.now())return redirect("expired");
+   if(record.error||!r||r.consumed_at||new Date(r.expires_at).getTime()<Date.now())return redirect(req,"expired");
    const used=await db.from("_vuba_social_oauth_state").update({consumed_at:new Date().toISOString()}).eq("state_hash",hash).is("consumed_at",null).select("state_hash").maybeSingle();
-   if(used.error||!used.data)return redirect("expired");
-   if(!secretsConfigured(r.platform as "Facebook"|"Instagram"|"LinkedIn"))return redirect("not_configured");
+   if(used.error||!used.data)return redirect(req,"expired");
+   if(!secretsConfigured(r.platform as "Facebook"|"Instagram"|"LinkedIn"))return redirect(req,"not_configured");
    try{
     if(r.platform==="LinkedIn")await exchangeLinkedIn(code,db,r.requester);
     else await exchangeMeta(code,r.platform as "Facebook"|"Instagram",db,r.requester);
-    return redirect("connected");
-   }catch(e){return redirect(String(e instanceof Error?e.message:"provider_error").slice(0,70));}
+    return redirect(req,"connected");
+   }catch(e){return redirect(req,String(e instanceof Error?e.message:"provider_error").slice(0,70));}
   }
-  if(req.method!=="POST")return respond({error:"method_not_allowed"},405);
-  if(req.headers.get("Origin")!==site)return respond({error:"origin_not_allowed"},403);
+  if(req.method!=="POST")return respond(req,{error:"method_not_allowed"},405);
+  const origin=req.headers.get("Origin")||"";
+  if(origin&&!allowedOrigins.has(origin))return respond(req,{error:"origin_not_allowed"},403);
   const userId=await checkedAdmin(req,db);
-  if(!userId)return respond({error:"admin_authorisation_required"},403);
+  if(!userId)return respond(req,{error:"admin_authorisation_required"},403);
   const input=await req.json().catch(()=>({}));
-  if(input.action==="calendar_schedule")return respond(await readMetaSchedule(db));
+  if(input.action==="calendar_schedule")return respond(req,await readMetaSchedule(db));
   if(input.action==="status"){
    const accountsResult=await db.from("studio_social_accounts").select("id,platform,display_name,connection_status").eq("connection_status","connected");
-   if(accountsResult.error)return respond({error:"status_unavailable"},503);
-   return respond({
+   if(accountsResult.error)return respond(req,{error:"status_unavailable"},503);
+   return respond(req,{
     providers:Object.fromEntries(Object.keys(config).map(k=>[k,secretsConfigured(k as keyof typeof config)])),
     accounts:accountsResult.data||[],
     redirect_uri:endpoint
    });
   }
-  if(input.action!=="begin")return respond({error:"unknown_action"},400);
+  if(input.action!=="begin")return respond(req,{error:"unknown_action"},400);
   const platform=input.platform;
-  if(!Object.hasOwn(config,platform))return respond({error:"unknown_platform"},400);
-  if(!secretsConfigured(platform as "Facebook"|"Instagram"|"LinkedIn"))return respond({error:"developer_app_setup_required"},409);
+  if(!Object.hasOwn(config,platform))return respond(req,{error:"unknown_platform"},400);
+  if(!secretsConfigured(platform as "Facebook"|"Instagram"|"LinkedIn"))return respond(req,{error:"developer_app_setup_required"},409);
   const raw=toBase64(crypto.getRandomValues(new Uint8Array(32))).replaceAll("+","-").replaceAll("/","_").replaceAll("=","");
   const hash=await sha256(raw);
   const stored=await db.from("_vuba_social_oauth_state").insert({state_hash:hash,requester:userId,platform,expires_at:new Date(Date.now()+600000).toISOString()});
-  if(stored.error)return respond({error:"oauth_state_setup_failed"},500);
+  if(stored.error)return respond(req,{error:"oauth_state_setup_failed"},500);
   const c=config[platform as keyof typeof config];
   const auth=new URL(c.auth);auth.search=new URLSearchParams({response_type:"code",client_id:c.client,redirect_uri:endpoint,state:raw,scope:c.scope}).toString();
-  return respond({authorization_url:auth.toString()});
- }catch(_e){return respond({error:"social_connector_unavailable"},503);}
+  return respond(req,{authorization_url:auth.toString()});
+ }catch(_e){return respond(req,{error:"social_connector_unavailable"},503);}
 });

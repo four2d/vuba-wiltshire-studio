@@ -33,7 +33,7 @@ async function boot(u){
 }
 $("logout").onclick=()=>studioSignOut();
 async function load(){
- const {data,error}=await db.from("studio_posts").select("*").order("scheduled_date",{ascending:true}).limit(500);
+ const {data,error}=await db.from("studio_posts").select("*").is("archived_at",null).order("scheduled_date",{ascending:true}).limit(500);
  if(error)throw error;posts=data||[];render();
 }
 function render(){
@@ -48,7 +48,7 @@ function render(){
  const first=new Date(month.getFullYear(),month.getMonth(),1);const offset=(first.getDay()+6)%7;const start=new Date(first);start.setDate(start.getDate()-offset);
  const today=iso(new Date());let html="";
  for(let i=0;i<42;i++){const d=new Date(start);d.setDate(start.getDate()+i);const day=iso(d);const dayPosts=f.filter(p=>p.scheduled_date===day);
- html+='<div class="day '+(d.getMonth()!==month.getMonth()?"out ":"")+(day===today?"today":"")+'"><span class="daynum">'+d.getDate()+'</span>'+dayPosts.map(p=>'<button data-post="'+esc(p.id)+'" class="'+esc(p.status)+'" title="'+esc(p.channel+" · "+p.status)+'">'+esc(p.title)+'</button>').join("")+'</div>';
+ html+='<div class="day '+(d.getMonth()!==month.getMonth()?"out ":"")+(day===today?"today":"")+'" data-date="'+day+'"><span class="daynum">'+d.getDate()+'</span>'+dayPosts.map(p=>'<button data-post="'+esc(p.id)+'" class="'+esc(p.status)+'" draggable="'+(["idea","draft"].includes(p.status)?"true":"false")+'" title="'+esc(p.channel+" · "+p.status)+'">'+esc(p.title)+'</button>').join("")+'</div>';
  }
  $("calendar").innerHTML=html;
  $("upcoming").innerHTML=f.filter(p=>p.scheduled_date>=today).slice(0,6).map(p=>'<div class="upcomingItem"><button data-post="'+esc(p.id)+'">'+esc(p.title)+'</button><div class="hint">'+esc(p.scheduled_date+" · "+p.status)+'</div></div>').join("")||'<p>No upcoming posts.</p>';

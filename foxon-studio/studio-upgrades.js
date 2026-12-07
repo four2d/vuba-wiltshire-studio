@@ -42,7 +42,7 @@ if(config.supabaseUrl && config.supabaseAnonKey){
    state.approvedMedia=new Set((m.data||[]).map(a=>a.id));
    state.brain=b.error?[]:(b.data||[]);
    renderDashboard(m.error?.message||"",b.error?.message||"");
-   renderAgenda();renderBuilder();
+   annotateCalendar();renderAgenda();renderBuilder();
   }catch(error){
    const node=byId("foxonUpgradeNotice");
    if(node)node.textContent="Couldn't load the current planning data: "+(error.message||String(error));
