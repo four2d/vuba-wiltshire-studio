@@ -84,7 +84,7 @@ $("postForm").onsubmit=async e=>{
  if(!id)payload.created_by=user.id;
  const q=id?db.from("studio_posts").update(payload).eq("id",id):db.from("studio_posts").insert(payload);
  const {error}=await q;if(error)return alertError(error);
- $("editor").close();await load();await window.VubaStudioPlus?.refresh?.();
+ $("editor").close();window.dispatchEvent(new Event("vuba:post-saved"));await load();await window.VubaStudioPlus?.refresh?.();
 };
 $("delete").onclick=async()=>{if(!confirm("Delete this post permanently?"))return;const {error}=await db.from("studio_posts").delete().eq("id",$("postId").value);if(error)return alertError(error);$("editor").close();await load();};
 async function generatePost(){
