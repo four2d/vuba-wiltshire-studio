@@ -1,103 +1,190 @@
-/* Vuba Wiltshire Connections: beginner-first, Vuba-only social accounts.
-   No imported another brand credentials, fake connected states, or client secrets. */
+/* Vuba Wiltshire Connections: choose which Pages Studio may use.
+   After Meta/LinkedIn sign-in, tick the Pages you want. No client secrets. */
 import {createStudioClient,getStudioUser,onStudioAuth} from "./staff-auth.js";
 const config=window.VUBA_CONFIG||{};
 if(config.supabaseUrl&&config.supabaseAnonKey){
  const db=createStudioClient();
+ const sharedEndpoint="https://iwituhhojivokiueekdb.supabase.co/functions/v1/studio-connect";
  const $=id=>document.getElementById(id);
  const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const providers=[
-  {id:"Facebook",name:"Facebook",kind:"Vuba Wiltshire Page",symbol:"f",intro:"Share updates with local installers and customers."},
-  {id:"Instagram",name:"Instagram",kind:"Vuba Wiltshire Instagram",symbol:"◎",intro:"Share finished projects, products and colour inspiration."},
-  {id:"LinkedIn",name:"LinkedIn",kind:"Vuba Wiltshire Company Page",symbol:"in",intro:"Share trade news and updates with professional contacts."}
+  {id:"Facebook",name:"Facebook",kind:"Facebook Pages",symbol:"f",intro:"Pick exactly which Pages Studio can target. Connecting Facebook alone is not enough — choose the Pages below."},
+  {id:"Instagram",name:"Instagram",kind:"Instagram Professional",symbol:"◎",intro:"Uses Pages linked to an Instagram Professional account. Select the ones you want Studio to use."},
+  {id:"LinkedIn",name:"LinkedIn",kind:"LinkedIn Company Pages",symbol:"in",intro:"Choose the company Pages Studio should use for trade updates."}
  ];
  let user=null,role="",accounts=[],busy=false,dialog=null,setupReady={Facebook:false,Instagram:false,LinkedIn:false};
- let sharedProviders={},sharedAccounts=[];
+ let sharedProviders={},sharedAccounts=[],sharedCandidates=[];
+
  function root(){return $("vubaConnectionWorkspace");}
- function say(text){const el=$("vubaConnectionMessage");if(el)el.textContent=text;}
+ function say(text){const el=$("vubaConnectionMessage");if(el)el.textContent=text||"";}
  function showDialog(title,content,actions=""){
   if(!dialog){dialog=document.createElement("dialog");dialog.id="vubaConnectDialog";dialog.className="vuba-connect-dialog";document.body.append(dialog);}
   dialog.innerHTML='<div class="vc-dialog-head"><h2>'+escapeHtml(title)+'</h2><button type="button" data-close aria-label="Close">×</button></div><div class="vc-dialog-content">'+content+'</div>'+actions;
   dialog.querySelector("[data-close]").onclick=()=>dialog.close();
   if(!dialog.open)dialog.showModal();
  }
- function connected(platform){return [...accounts,...sharedAccounts].filter(a=>a.platform===platform);}
+ function connected(platform){
+  return [
+   ...accounts.filter(a=>a.platform===platform),
+   ...sharedAccounts.filter(a=>a.platform===platform)
+  ];
+ }
+ function candidates(platform){
+  return sharedCandidates.filter(a=>a.platform===platform);
+ }
+ function usesShared(platform){return sharedProviders[platform]===true;}
+
+ async function sharedApi(action,params={}){
+  const {data:{session}}=await db.auth.getSession();
+  if(!session?.access_token)throw Error("Sign in to Studio first");
+  const response=await fetch(sharedEndpoint,{
+   method:"POST",mode:"cors",
+   headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token},
+   body:JSON.stringify({tenant:"vuba",action,...params})
+  });
+  const json=await response.json().catch(()=>({}));
+  if(!response.ok||json.error)throw Error(json.error||"Connection unavailable");
+  return json;
+ }
+
  function render(){
   const host=root();if(!host||!user)return;
+  const pendingAny=sharedCandidates.length>0;
   const count=providers.reduce((n,p)=>n+Number(connected(p.id).length>0),0);
+  const pageCount=providers.reduce((n,p)=>n+connected(p.id).length,0);
   host.innerHTML='<section class="vc-layout" id="vubaSimpleConnections">'+
-   '<header class="vc-intro"><div class="vc-kicker">VUBA WILTSHIRE · SOCIAL ACCOUNTS</div><h2>Your social accounts</h2><p>Connect once, then manage your Vuba pages here. No developer setup for your team.</p>'+
-   '<div class="vc-summary" aria-label="Connection summary"><span class="vc-summary-dot"></span><strong>'+count+' of 3</strong> social networks connected</div></header>'+
+   '<header class="vc-intro"><div class="vc-kicker">VUBA WILTSHIRE · SOCIAL ACCOUNTS</div>'+
+   '<h2>Choose which Pages Studio targets</h2>'+
+   '<p>Sign in with Facebook once, then <strong>tick the Pages</strong> you want. Studio only uses the Pages you select — not every Page your Meta login can see.</p>'+
+   '<div class="vc-summary" aria-label="Connection summary"><span class="vc-summary-dot"></span><strong>'+pageCount+'</strong> page'+(pageCount===1?"":"s")+' selected · <strong>'+count+' of 3</strong> networks</div></header>'+
+   (pendingAny?'<p class="vc-banner-select" role="status">Sign-in worked. Tick the Pages below, then choose <strong>Connect selected Pages</strong>.</p>':'')+
    '<div class="vc-cards">'+providers.map(p=>{
-    const list=connected(p.id),isConnected=list.length>0;
-    const name=list.length?list.map(a=>escapeHtml(a.display_name||p.kind)).join(", "):"Not connected";
-    return '<article class="vc-card" data-provider="'+p.id+'">'+
+    const list=connected(p.id),pending=candidates(p.id),isConnected=list.length>0;
+    const ready=setupReady[p.id];
+    return '<article class="vc-card'+(pending.length?" vc-card-pending":"")+'" data-provider="'+p.id+'">'+
      '<div class="vc-card-head"><span class="vc-provider-mark vc-'+p.id.toLowerCase()+'" aria-hidden="true">'+p.symbol+'</span>'+
-     '<span class="vc-status'+(isConnected?" vc-connected":"")+'">'+(isConnected?"Connected":"Not connected")+'</span></div>'+
+     '<span class="vc-status'+(isConnected?" vc-connected":"")+'">'+(isConnected?(list.length+" page"+(list.length===1?"":"s")):"Not connected")+'</span></div>'+
      '<h3>'+p.name+'</h3><p class="vc-account-kind">'+escapeHtml(p.kind)+'</p><p>'+escapeHtml(p.intro)+'</p>'+
-     (isConnected?'<p class="vc-account-name">'+name+'</p>':'')+
-     '<button type="button" data-connect="'+p.id+'" class="vc-connect-button">'+(isConnected?"View account":"Add "+p.name)+'</button></article>';
+     (list.length?'<ul class="vc-page-list" aria-label="Selected '+p.name+' Pages">'+list.map(a=>
+      '<li class="vc-page-row"><span class="vc-page-name">'+escapeHtml(a.display_name||p.kind)+'</span>'+
+      (a._shared?'<button type="button" class="vc-page-remove" data-disconnect="'+escapeHtml(a.id)+'">Remove</button>':'')+
+      '</li>'
+     ).join("")+'</ul>':'')+
+     (pending.length?
+      '<fieldset class="vc-page-pick"><legend>Select the Pages you want</legend>'+
+      pending.map(a=>'<label class="vc-page-option"><input type="checkbox" name="vc-pick-'+p.id+'" value="'+escapeHtml(a.id)+'" checked><span>'+escapeHtml(a.display_name||"Page")+'</span></label>').join("")+
+      '</fieldset>'+
+      '<button type="button" class="vc-connect-button" data-save="'+p.id+'">Connect selected Pages</button>'+
+      '<button type="button" class="vc-secondary-button" data-connect="'+p.id+'">Sign in again for more Pages</button>'
+      :
+      '<button type="button" data-connect="'+p.id+'" class="vc-connect-button"'+(ready?"":" disabled")+'>'+
+       (isConnected?"Add or change Pages":"Add "+p.name+" Pages")+
+      '</button>'+
+      (!ready?'<p class="vc-setup-hint">Provider setup still required before Pages can be linked.</p>':'')
+     )+
+     '</article>';
    }).join("")+'</div>'+
    '<p id="vubaConnectionMessage" class="vc-message" role="status" aria-live="polite"></p>'+
-   '<p class="vc-footnote">Your passwords stay with Facebook, Instagram and LinkedIn. Nothing publishes without an approved connection and a publishing action.</p>'+
-   (role==="admin"?'<details class="vc-owner"><summary>Studio owner settings</summary><p>Provider connections are configured once for Vuba Wiltshire. Staff will only need to choose Add account and sign in.</p><div class="vc-owner-grid">'+providers.map(p=>'<div><strong>'+p.name+'</strong><span>'+(setupReady[p.id]?"Ready to connect":"Provider setup required")+'</span></div>').join("")+'</div><p>Availability is checked with the Studio connection service.</p><button type="button" id="vcCheckSetup">Check setup</button></details>':'')+
+   '<p class="vc-footnote">Your password stays with Facebook, Instagram or LinkedIn. Selecting Pages does not publish anything. When publishing is enabled, Studio will only offer the Pages listed here.</p>'+
+   (role==="admin"?'<details class="vc-owner"><summary>Studio owner settings</summary><p>Provider connections are configured once for Vuba Wiltshire. Staff then choose which Pages to target.</p><div class="vc-owner-grid">'+providers.map(p=>'<div><strong>'+p.name+'</strong><span>'+(setupReady[p.id]?"Ready to connect":"Provider setup required")+'</span></div>').join("")+'</div><p>Availability is checked with the Studio connection service.</p><button type="button" id="vcCheckSetup">Check setup</button></details>':'')+
    '</section>';
-  host.querySelectorAll("[data-connect]").forEach(b=>b.onclick=()=>selectProvider(b.dataset.connect));
+
+  host.querySelectorAll("[data-connect]").forEach(b=>b.onclick=()=>beginConnect(b.dataset.connect));
+  host.querySelectorAll("[data-save]").forEach(b=>b.onclick=()=>saveSelection(b.dataset.save));
+  host.querySelectorAll("[data-disconnect]").forEach(b=>b.onclick=()=>disconnectPage(b.dataset.disconnect));
   $("vcCheckSetup")?.addEventListener("click",()=>refresh(true));
  }
- async function selectProvider(platform){
+
+ async function beginConnect(platform){
   const p=providers.find(x=>x.id===platform);if(!p)return;
-  const existing=connected(platform);
-  if(sharedAccounts.some(a=>a.platform===platform)){
-   const panel=$("studioConnectShared");
-   if(panel){panel.open=true;panel.scrollIntoView({block:"nearest"});return;}
-  }
-  if(existing.length){
-   showDialog(p.name+' account','<p><strong>Connected:</strong> '+existing.map(x=>escapeHtml(x.display_name||p.kind)).join(", ")+'</p><p>You can return here to check the connection. Disconnecting or publishing needs an authorised server action.</p>');
-   return;
-  }
   if(!setupReady[platform]){
    showDialog('Add '+p.name,
     '<p>Vuba Wiltshire is not yet authorised to connect '+p.name+' accounts.</p>'+
-    '<p>Once the one-off Vuba owner setup is completed, everyone will simply choose <strong>Add '+p.name+'</strong>, sign in and select the right Page or account.</p>'+
-    (role==="admin"?'<p>The account connection cannot be enabled until Vuba’s own provider credentials and secure OAuth backend are configured.</p>':'<p>Your Studio owner needs to finish the initial connection setup.</p>'));
+    '<p>Once the one-off owner setup is completed, everyone can choose <strong>Add '+p.name+' Pages</strong>, sign in, and tick the right Pages.</p>');
    return;
   }
   if(busy)return;
   busy=true;say('Opening '+p.name+' sign-in…');
   try{
-   const useShared=sharedProviders[platform]===true;
-   const {data,error}=await db.functions.invoke(useShared?"studio-connect":"vuba-social-oauth",{
-    body:useShared?{tenant:"vuba",action:"begin",platform}:{action:"begin",platform}
-   });
+   if(usesShared(platform)){
+    const data=await sharedApi("begin",{platform});
+    const u=new URL(data.authorization_url);
+    if(u.protocol!=="https:"||!["www.facebook.com","www.linkedin.com"].includes(u.hostname))throw Error("Invalid authorisation address");
+    window.location.assign(u.href);
+    return;
+   }
+   const {data,error}=await db.functions.invoke("vuba-social-oauth",{body:{action:"begin",platform}});
    if(error||data?.error)throw Error(data?.error||error?.message||"Connection unavailable");
    const u=new URL(data.authorization_url);
    if(u.protocol!=="https:"||!["www.facebook.com","www.linkedin.com"].includes(u.hostname))throw Error("Invalid authorisation address");
    window.location.assign(u.href);
-  }catch{
-   say(p.name+' connection is not ready yet. Your existing Vuba posts are unaffected.');
+  }catch(e){
+   say((e&&e.message)||(p.name+' connection is not ready yet. Your existing Vuba posts are unaffected.'));
   }finally{busy=false;}
  }
+
+ async function saveSelection(platform){
+  const host=root();if(!host)return;
+  const ids=[...host.querySelectorAll('input[name="vc-pick-'+platform+'"]:checked')].map(el=>el.value);
+  if(!ids.length){say("Select at least one Page first.");return;}
+  if(busy)return;
+  busy=true;say("Saving Page selection…");
+  try{
+   const result=await sharedApi("select",{platform,ids});
+   await refresh(false);
+   say("Connected "+(result.connected||ids.length)+" "+platform+" Page"+(ids.length===1?"":"s")+". Studio will only target these.");
+   window.StudioSharedConnect?.refresh?.();
+  }catch(e){
+   say(e.message||"Could not save Page selection. Try signing in again.");
+  }finally{busy=false;}
+ }
+
+ async function disconnectPage(id){
+  if(!id)return;
+  if(!confirm("Remove this Page from Studio? It will not delete the Page on Facebook / Instagram / LinkedIn."))return;
+  if(busy)return;
+  busy=true;say("Removing Page…");
+  try{
+   await sharedApi("disconnect",{id});
+   await refresh(false);
+   say("Page removed from Studio.");
+   window.StudioSharedConnect?.refresh?.();
+  }catch(e){
+   say(e.message||"Could not remove that Page.");
+  }finally{busy=false;}
+ }
+
  async function refresh(notify=false){
   if(!user)return;
   const currentUser=user;
   const [legacy,shared]=await Promise.allSettled([
    db.functions.invoke("vuba-social-oauth",{body:{action:"status"}}),
-   db.functions.invoke("studio-connect",{body:{tenant:"vuba",action:"status"}})
+   sharedApi("status").then(data=>({data})).catch(error=>({error}))
   ]);
   if(user!==currentUser)return;
-  const data=result=>result.status==="fulfilled"&&!result.value.error?result.value.data:null;
-  const legacyStatus=data(legacy),sharedStatus=data(shared);
-  accounts=(legacyStatus?.accounts||[]).filter(a=>a.connection_status==="connected");
-  sharedAccounts=(sharedStatus?.accounts||[]).filter(a=>a.status==="connected");
-  sharedProviders=sharedStatus?.providers||{};
-  for(const p of providers)setupReady[p.id]=sharedProviders[p.id]===true||legacyStatus?.providers?.[p.id]===true;
+  const legacyOk=legacy.status==="fulfilled"&&!legacy.value.error?legacy.value.data:null;
+  const sharedOk=shared.status==="fulfilled"&&!shared.value.error?shared.value.data:null;
+  accounts=(legacyOk?.accounts||[]).filter(a=>a.connection_status==="connected").map(a=>({...a,_shared:false}));
+  sharedAccounts=(sharedOk?.accounts||[]).filter(a=>a.status==="connected").map(a=>({...a,_shared:true}));
+  sharedCandidates=sharedOk?.candidates||[];
+  sharedProviders=sharedOk?.providers||{};
+  for(const p of providers)setupReady[p.id]=sharedProviders[p.id]===true||legacyOk?.providers?.[p.id]===true;
   render();
-  if(notify)say('Vuba provider setup checked. '+(providers.some(p=>setupReady[p.id])?"Some connections are available.":"Initial provider setup is still required."));
+  const flag=new URL(location.href).searchParams.get("studio_connect");
+  if(flag==="select_pages"){
+   say("Sign-in complete. Tick the Pages you want, then choose Connect selected Pages.");
+   const pendingCard=root()?.querySelector(".vc-card-pending");
+   pendingCard?.scrollIntoView({block:"nearest",behavior:"smooth"});
+  }else if(flag&&flag!=="done"){
+   say("The social network returned: "+flag.replace(/_/g," ")+".");
+  }else if(notify){
+   say("Vuba provider setup checked. "+(providers.some(p=>setupReady[p.id])?"Connections are available — choose which Pages to target.":"Initial provider setup is still required."));
+  }
  }
+
  async function init(next){
   if(user?.id!==next?.id){
-   sharedAccounts=[];sharedProviders={};accounts=[];setupReady={};
+   sharedAccounts=[];sharedCandidates=[];sharedProviders={};accounts=[];setupReady={};
   }
   user=next||null;
   if(!user){$("vubaSimpleConnections")?.remove();dialog?.close();dialog?.remove();dialog=null;return;}

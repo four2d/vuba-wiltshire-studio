@@ -38,7 +38,7 @@ if(cfg.supabaseUrl&&cfg.supabaseAnonKey){
   if(!details)return;
   const box=document.getElementById("scContent");if(!box)return;
   const lists=accountState.accounts||[],candidates=accountState.candidates||[],ready=accountState.providers||{};
-  box.innerHTML='<header class="sc-head"><h3>Choose the Pages you want to work with</h3><p>Connect once, select your Pages, and return here to manage them. Your accounts stay separate from other Studio workspaces.</p></header>'+
+  box.innerHTML='<header class="sc-head"><h3>Shared connection service</h3><p>The cards above are the main place to choose Pages. Use this panel only if you need the low-level shared connector tools. Your accounts stay separate from other Studio workspaces.</p></header>'+
    '<div class="sc-cards">'+services.map(([name,glyph])=>{
     const group=lists.filter(x=>x.platform===name),available=Boolean(ready[name]),pending=candidates.filter(x=>x.platform===name);
     return '<section class="sc-card"><header><span class="sc-glyph">'+glyph+'</span><strong>'+name+'</strong></header>'+
