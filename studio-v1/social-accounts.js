@@ -80,13 +80,24 @@ if(config.supabaseUrl&&config.supabaseAnonKey){
       '<button type="button" data-connect="'+p.id+'" class="vc-connect-button"'+(ready?"":" disabled")+'>'+
        (isConnected?"Add or change Pages":"Add "+p.name+" Pages")+
       '</button>'+
-      (!ready?'<p class="vc-setup-hint">Provider setup still required before Pages can be linked.</p>':'')
+      (!ready?'<p class="vc-setup-hint">Meta / LinkedIn credentials are not in Vuba’s Supabase secrets yet. Open <strong>Studio owner settings</strong> below for the exact names to add.</p>':'')
      )+
      '</article>';
    }).join("")+'</div>'+
    '<p id="vubaConnectionMessage" class="vc-message" role="status" aria-live="polite"></p>'+
    '<p class="vc-footnote">Your password stays with Facebook, Instagram or LinkedIn. Selecting Pages does not publish anything. When publishing is enabled, Studio will only offer the Pages listed here.</p>'+
-   (role==="admin"?'<details class="vc-owner"><summary>Studio owner settings</summary><p>Provider connections are configured once for Vuba Wiltshire. Staff then choose which Pages to target.</p><div class="vc-owner-grid">'+providers.map(p=>'<div><strong>'+p.name+'</strong><span>'+(setupReady[p.id]?"Ready to connect":"Provider setup required")+'</span></div>').join("")+'</div><p>Availability is checked with the Studio connection service.</p><button type="button" id="vcCheckSetup">Check setup</button></details>':'')+
+   (role==="admin"?'<details class="vc-owner" '+(providers.some(p=>!setupReady[p.id])?"open":"")+'><summary>Studio owner settings</summary>'+
+    '<p>Creating a Meta developer app is only the first step. Studio stays on <strong>Provider setup required</strong> until the App ID, App Secret and token key are stored as Edge Function secrets in Vuba’s Supabase project.</p>'+
+    '<ol class="vc-setup-steps">'+
+    '<li>Open <a href="https://supabase.com/dashboard/project/iwituhhojivokiueekdb/functions/secrets" target="_blank" rel="noopener">Vuba Supabase → Edge Functions → Secrets</a>.</li>'+
+    '<li>Add <code>VUBA_META_APP_ID</code> and <code>VUBA_META_APP_SECRET</code> from the Meta developer app (or the shared names <code>STUDIO_META_APP_ID</code> / <code>STUDIO_META_APP_SECRET</code>).</li>'+
+    '<li>Add <code>VUBA_SOCIAL_TOKEN_KEY_B64</code> — a random 32-byte key as standard base64 (Terminal: <code>openssl rand -base64 32</code>). Or use <code>STUDIO_SOCIAL_TOKEN_KEY_B64</code>.</li>'+
+    '<li>In the Meta app, set the OAuth redirect URI to exactly <code>https://iwituhhojivokiueekdb.supabase.co/functions/v1/vuba-social-oauth</code> (and the studio-connect URI if you use the shared connector).</li>'+
+    '<li>Return here and choose <strong>Check setup</strong>. Facebook should flip to Ready, then <strong>Add Facebook Pages</strong> unlocks.</li>'+
+    '</ol>'+
+    '<p>Never paste App Secrets or token keys into chat, GitHub or screenshots.</p>'+
+    '<div class="vc-owner-grid">'+providers.map(p=>'<div><strong>'+p.name+'</strong><span>'+(setupReady[p.id]?"Ready to connect":"Provider setup required")+'</span></div>').join("")+'</div>'+
+    '<button type="button" id="vcCheckSetup">Check setup</button></details>':'')+
    '</section>';
 
   host.querySelectorAll("[data-connect]").forEach(b=>b.onclick=()=>beginConnect(b.dataset.connect));

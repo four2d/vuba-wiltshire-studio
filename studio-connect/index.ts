@@ -6,10 +6,14 @@ type Platform="Facebook"|"Instagram"|"LinkedIn";
 const env=(n:string)=>Deno.env.get(n)||"";
 const centralUrl=env("SUPABASE_URL");
 const centralSecret=env("SUPABASE_SERVICE_ROLE_KEY")||(JSON.parse(env("SUPABASE_SECRET_KEYS")||"{}").default||"");
-const site="https://four2d.github.io";
+const allowedOrigins=new Set([
+ "https://www.vubawiltshire.co.uk",
+ "https://vubawiltshire.co.uk",
+ "https://four2d.github.io",
+]);
 const tenantConfigs={
- vuba:{url:"https://iwituhhojivokiueekdb.supabase.co",key:"sb_publishable_f7Bdh8sMtoBaqUFix-7zfg_MAGjTQsZ",redirect:"https://four2d.github.io/vuba-wiltshire-studio/studio-v1/?studio_connect=done#connections"},
- foxon:{url:"https://mpmcxxfowxohghhxrmgm.supabase.co",key:"sb_publishable_U5UrSWNwRw0Hw5tPnbmMFA_4MHVmfMU",redirect:"https://four2d.github.io/vuba-wiltshire-studio/foxon-studio/?studio_connect=done#connections"}
+ vuba:{url:"https://iwituhhojivokiueekdb.supabase.co",key:"sb_publishable_f7Bdh8sMtoBaqUFix-7zfg_MAGjTQsZ",redirect:"https://www.vubawiltshire.co.uk/studio/?studio_connect=done#connections",pagesRedirect:"https://four2d.github.io/vuba-wiltshire-studio/studio-v1/?studio_connect=done#connections"},
+ foxon:{url:"https://mpmcxxfowxohghhxrmgm.supabase.co",key:"sb_publishable_U5UrSWNwRw0Hw5tPnbmMFA_4MHVmfMU",redirect:"https://four2d.github.io/vuba-wiltshire-studio/foxon-studio/?studio_connect=done#connections",pagesRedirect:"https://four2d.github.io/vuba-wiltshire-studio/foxon-studio/?studio_connect=done#connections"}
 } as const;
 const platforms={
  Facebook:{client:env("STUDIO_META_APP_ID"),secret:env("STUDIO_META_APP_SECRET"),auth:"https://www.facebook.com/v24.0/dialog/oauth",scope:"pages_show_list,pages_read_engagement,pages_manage_posts"},
@@ -17,8 +21,18 @@ const platforms={
  LinkedIn:{client:env("STUDIO_LINKEDIN_CLIENT_ID"),secret:env("STUDIO_LINKEDIN_CLIENT_SECRET"),auth:"https://www.linkedin.com/oauth/v2/authorization",scope:"w_organization_social r_organization_social rw_organization_admin"}
 } as const;
 const endpoint=centralUrl+"/functions/v1/studio-connect";
-const cors={"Access-Control-Allow-Origin":site,"Access-Control-Allow-Headers":"authorization,content-type,apikey,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store","Vary":"Origin"};
-const reply=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{...cors,"Content-Type":"application/json"}});
+function corsFor(req:Request){
+ const origin=req.headers.get("Origin")||"";
+ const allow=allowedOrigins.has(origin)?origin:"https://www.vubawiltshire.co.uk";
+ return {"Access-Control-Allow-Origin":allow,"Access-Control-Allow-Headers":"authorization,content-type,apikey,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store","Vary":"Origin"};
+}
+const reply=(req:Request,data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{...corsFor(req),"Content-Type":"application/json"}});
+function finish(tenant:Tenant,status:string,req?:Request){
+ const cfg=tenantConfigs[tenant];
+ const origin=req?.headers.get("Origin")||"";
+ const base=origin==="https://four2d.github.io"?(cfg.pagesRedirect||cfg.redirect):cfg.redirect;
+ return Response.redirect(base.replace("studio_connect=done","studio_connect="+encodeURIComponent(status)),302);
+}
 const b64=(bytes:Uint8Array)=>btoa(String.fromCharCode(...bytes));
 const unb64=(s:string)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const hash=async (s:string)=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)))].map(v=>v.toString(16).padStart(2,"0")).join("");
@@ -101,13 +115,8 @@ async function linkedInCandidates(code:string):Promise<Candidate[]>{
  }
  return found;
 }
-function finish(tenant:Tenant,status:string){
- const url=new URL(tenantConfigs[tenant].redirect);
- url.searchParams.set("studio_connect",status);
- return Response.redirect(url.href,302);
-}
 Deno.serve(async req=>{
- if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
+ if(req.method==="OPTIONS")return new Response(null,{status:204,headers:corsFor(req)});
  const url=new URL(req.url);
  try{
   const db=admin();
@@ -115,20 +124,20 @@ Deno.serve(async req=>{
    // This callback is intentionally not JWT-gated: provider redirects lack our Auth header.
    // A random, expiring and one-use state binds it to a verified Studio member and tenant.
    const state=url.searchParams.get("state")||"";
-   if(!state||state.length>200)return reply({error:"invalid_state"},400);
+   if(!state||state.length>200)return reply(req,{error:"invalid_state"},400);
    const stateHash=await hash(state);
    const {data:record,error}=await db.from("studio_connect_states").select("*").eq("state_hash",stateHash).maybeSingle();
-   if(error||!record||!isTenant(record.tenant))return reply({error:"expired_state"},400);
+   if(error||!record||!isTenant(record.tenant))return reply(req,{error:"expired_state"},400);
    const tenant=record.tenant as Tenant;
-   if(record.consumed_at||new Date(record.expires_at).getTime()<Date.now())return finish(tenant,"expired");
+   if(record.consumed_at||new Date(record.expires_at).getTime()<Date.now())return finish(tenant,"expired",req);
    const consumed=await db.from("studio_connect_states").update({consumed_at:new Date().toISOString()}).eq("state_hash",stateHash).is("consumed_at",null).select("state_hash").maybeSingle();
-   if(consumed.error||!consumed.data)return finish(tenant,"expired");
-   if(url.searchParams.has("error")||!url.searchParams.get("code"))return finish(tenant,"cancelled");
-   if(!isPlatform(record.platform)||!ready(record.platform))return finish(tenant,"unavailable");
+   if(consumed.error||!consumed.data)return finish(tenant,"expired",req);
+   if(url.searchParams.has("error")||!url.searchParams.get("code"))return finish(tenant,"cancelled",req);
+   if(!isPlatform(record.platform)||!ready(record.platform))return finish(tenant,"unavailable",req);
    try{
     const code=url.searchParams.get("code")!;
     const choices=record.platform==="LinkedIn"?await linkedInCandidates(code):await metaCandidates(code,record.platform);
-    if(!choices.length)return finish(tenant,"no_pages");
+    if(!choices.length)return finish(tenant,"no_pages",req);
     for(const c of choices.slice(0,100)){
      const encrypted=await encrypt(c.token);
      const result=await db.from("studio_connect_candidates").upsert({
@@ -138,58 +147,59 @@ Deno.serve(async req=>{
      },{onConflict:"tenant,user_id,platform,provider_id"});
      if(result.error)throw Error("candidate_storage_error");
     }
-    return finish(tenant,"select_pages");
-   }catch{return finish(tenant,"connection_failed")}
+    return finish(tenant,"select_pages",req);
+   }catch{return finish(tenant,"connection_failed",req)}
   }
-  if(req.method!=="POST")return reply({error:"method_not_allowed"},405);
-  if(req.headers.get("Origin")!==site)return reply({error:"origin_denied"},403);
+  if(req.method!=="POST")return reply(req,{error:"method_not_allowed"},405);
+  const origin=req.headers.get("Origin")||"";
+  if(origin&&!allowedOrigins.has(origin))return reply(req,{error:"origin_denied"},403);
   const input=await req.json().catch(()=>({}));
-  if(!isTenant(input.tenant))return reply({error:"invalid_workspace"},400);
+  if(!isTenant(input.tenant))return reply(req,{error:"invalid_workspace"},400);
   const identity=await member(req,input.tenant);
-  if(!identity)return reply({error:"not_authorised"},403);
+  if(!identity)return reply(req,{error:"not_authorised"},403);
   const key={tenant:input.tenant,user_id:identity.id};
   if(input.action==="status"){
    const [connected,pending]=await Promise.all([
     db.from("studio_connect_accounts").select("id,platform,provider_id,display_name,status").match(key).eq("status","connected"),
     db.from("studio_connect_candidates").select("id,platform,provider_id,display_name,expires_at").match(key).gt("expires_at",new Date().toISOString())
    ]);
-   if(connected.error||pending.error)return reply({error:"read_failed"},500);
-   return reply({providers:Object.fromEntries(Object.keys(platforms).map(p=>[p,ready(p as Platform)])),accounts:connected.data||[],candidates:pending.data||[]});
+   if(connected.error||pending.error)return reply(req,{error:"read_failed"},500);
+   return reply(req,{providers:Object.fromEntries(Object.keys(platforms).map(p=>[p,ready(p as Platform)])),accounts:connected.data||[],candidates:pending.data||[]});
   }
   if(input.action==="begin"){
-   if(!isPlatform(input.platform))return reply({error:"invalid_platform"},400);
-   if(!ready(input.platform))return reply({error:"provider_setup_pending"},409);
+   if(!isPlatform(input.platform))return reply(req,{error:"invalid_platform"},400);
+   if(!ready(input.platform))return reply(req,{error:"provider_setup_pending"},409);
    // Fresh selection replaces only uncommitted candidates for this user/provider.
    await db.from("studio_connect_candidates").delete().match({...key,platform:input.platform});
    const raw=b64(crypto.getRandomValues(new Uint8Array(32))).replaceAll("+","-").replaceAll("/","_").replaceAll("=","");
    const stored=await db.from("studio_connect_states").insert({state_hash:await hash(raw),...key,platform:input.platform,expires_at:new Date(Date.now()+600000).toISOString()});
-   if(stored.error)return reply({error:"oauth_state_failed"},503);
+   if(stored.error)return reply(req,{error:"oauth_state_failed"},503);
    const cfg=platforms[input.platform];
    const link=new URL(cfg.auth);
    link.search=new URLSearchParams({client_id:cfg.client,response_type:"code",redirect_uri:endpoint,state:raw,scope:cfg.scope}).toString();
-   return reply({authorization_url:link.toString()});
+   return reply(req,{authorization_url:link.toString()});
   }
   if(input.action==="select"){
-   if(!isPlatform(input.platform)||!Array.isArray(input.ids)||!input.ids.length||input.ids.length>100||input.ids.some((id:unknown)=>typeof id!=="string"||!/^[0-9a-f-]{36}$/i.test(id)))return reply({error:"invalid_selection"},400);
+   if(!isPlatform(input.platform)||!Array.isArray(input.ids)||!input.ids.length||input.ids.length>100||input.ids.some((id:unknown)=>typeof id!=="string"||!/^[0-9a-f-]{36}$/i.test(id)))return reply(req,{error:"invalid_selection"},400);
    const selected=[...new Set(input.ids)] as string[];
    const pending=await db.from("studio_connect_candidates").select("*").match({...key,platform:input.platform}).in("id",selected).gt("expires_at",new Date().toISOString());
-   if(pending.error||pending.data?.length!==selected.length)return reply({error:"selection_expired"},409);
+   if(pending.error||pending.data?.length!==selected.length)return reply(req,{error:"selection_expired"},409);
    for(const c of pending.data){
     const saved=await db.from("studio_connect_accounts").upsert({
      ...key,platform:input.platform,provider_id:c.provider_id,display_name:c.display_name,status:"connected",
      token_ciphertext:c.token_ciphertext,token_iv:c.token_iv,token_expires_at:c.token_expires_at,updated_at:new Date().toISOString()
     },{onConflict:"tenant,user_id,platform,provider_id"});
-    if(saved.error)return reply({error:"save_failed"},500);
+    if(saved.error)return reply(req,{error:"save_failed"},500);
    }
    await db.from("studio_connect_candidates").delete().match({...key,platform:input.platform});
-   return reply({connected:selected.length});
+   return reply(req,{connected:selected.length});
   }
   if(input.action==="disconnect"){
-   if(typeof input.id!=="string"||!/^[0-9a-f-]{36}$/i.test(input.id))return reply({error:"invalid_id"},400);
+   if(typeof input.id!=="string"||!/^[0-9a-f-]{36}$/i.test(input.id))return reply(req,{error:"invalid_id"},400);
    const result=await db.from("studio_connect_accounts").delete().match({...key,id:input.id}).select("id");
-   if(result.error||result.data?.length!==1)return reply({error:"disconnect_failed"},409);
-   return reply({disconnected:true});
+   if(result.error||result.data?.length!==1)return reply(req,{error:"disconnect_failed"},409);
+   return reply(req,{disconnected:true});
   }
-  return reply({error:"unknown_action"},400);
- }catch{return reply({error:"service_unavailable"},503)}
+  return reply(req,{error:"unknown_action"},400);
+ }catch{return reply(req,{error:"service_unavailable"},503)}
 });

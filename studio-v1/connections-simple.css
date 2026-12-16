@@ -45,6 +45,10 @@ body.studio-shell-ready .vc-page-option{
 }
 body.studio-shell-ready .vc-page-option input{margin-top:3px;flex:0 0 auto}
 body.studio-shell-ready .vc-setup-hint{margin:8px 0 0;font-size:12px;color:var(--read-muted,#d0d2d5)}
+body.studio-shell-ready .vc-setup-steps{margin:12px 0 16px;padding-left:1.2rem;color:var(--read-muted,#d0d2d5);font-size:12px;line-height:1.55;max-width:46rem}
+body.studio-shell-ready .vc-setup-steps li{margin:0 0 8px}
+body.studio-shell-ready .vc-setup-steps code{font-size:11px;word-break:break-all}
+body.studio-shell-ready .vc-setup-steps a{color:#8ec8e6;font-weight:700}
 body.studio-shell-ready .vc-card .vc-connect-button{margin-top:auto;width:100%;min-height:44px;border:0;border-radius:9px;background:#821732!important;color:#fff!important;font:800 13px/1.2 "Poppins",Arial,sans-serif;cursor:pointer}
 body.studio-shell-ready .vc-card .vc-connect-button:hover{background:#a12c4a!important}
 body.studio-shell-ready .vc-card .vc-connect-button:disabled{opacity:.55;cursor:not-allowed}
